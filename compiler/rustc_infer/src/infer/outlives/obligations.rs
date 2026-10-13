@@ -388,7 +388,8 @@ impl<'tcx> InferCtxt<'tcx> {
                     .region_constraint_storage
                     .as_ref()
                     .unwrap()
-                    .legacy_data
+                    .data
+                    .unwrap_legacy()
                     .constraints
                     .is_empty()
             );
