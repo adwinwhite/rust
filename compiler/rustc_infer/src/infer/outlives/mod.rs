@@ -9,7 +9,7 @@ use rustc_type_ir::CallerBoundsIterator;
 use tracing::instrument;
 
 use self::env::OutlivesEnvironment;
-use super::region_constraints::{RegionConstraintData, UndoLog};
+use super::region_constraints::{LegacyRegionConstraintData, UndoLog};
 use super::{InferCtxt, RegionResolutionError};
 use crate::infer::free_regions::RegionRelations;
 use crate::infer::region_constraints::{Constraint, ConstraintKind};
@@ -106,7 +106,7 @@ impl<'tcx> InferCtxt<'tcx> {
                 c.or_constraint.into_iter().flat_map(|and_constraint| and_constraint.into_iter()),
             );
             let constraints = leafs.flat_map(convert_leaf).collect();
-            RegionConstraintData { constraints, verifys: storage.solver_data.verifys }
+            LegacyRegionConstraintData { constraints, verifys: storage.solver_data.verifys }
         } else {
             storage.legacy_data.constraints = storage
                 .legacy_data
@@ -157,7 +157,7 @@ impl<'tcx> InferCtxt<'tcx> {
     /// region constraints as normal, but then we take them and
     /// translate them into the form that the NLL solver
     /// understands. See the NLL module for mode details.
-    pub fn take_and_reset_region_constraints(&self) -> RegionConstraintData<'tcx> {
+    pub fn take_and_reset_region_constraints(&self) -> LegacyRegionConstraintData<'tcx> {
         assert!(
             self.inner.borrow().type_outlives_constraints.is_empty(),
             "type_outlives_constraints not empty: {:#?}",
@@ -187,7 +187,7 @@ impl<'tcx> InferCtxt<'tcx> {
     /// Gives temporary access to the region constraint data.
     pub fn with_region_constraints<R>(
         &self,
-        op: impl FnOnce(&RegionConstraintData<'tcx>) -> R,
+        op: impl FnOnce(&LegacyRegionConstraintData<'tcx>) -> R,
     ) -> R {
         let mut inner = self.inner.borrow_mut();
         // FIXME(-Zassumptions-on-binders): Handle solver_data
