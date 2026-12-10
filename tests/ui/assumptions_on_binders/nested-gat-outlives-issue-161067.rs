@@ -4,6 +4,15 @@
 // Regression test for #161067. A nested non-rigid alias must be normalized
 // before it reaches lexical region solving through `ty_known_to_outlive`.
 
+//~^^^^^^ ERROR: unable to satisfy constraints because it cannot be proven
+//~| ERROR: unable to satisfy constraints because it cannot be proven
+//~| ERROR: unable to satisfy constraints because it cannot be proven
+//~| ERROR: unable to satisfy constraints because it cannot be proven
+//~| ERROR: unable to satisfy constraints because it cannot be proven
+//~| ERROR: unable to satisfy constraints because it cannot be proven
+//~| ERROR: unable to satisfy constraints because it cannot be proven
+//~| ERROR: unable to satisfy constraints because it cannot be proven
+
 struct D;
 
 trait Des {
