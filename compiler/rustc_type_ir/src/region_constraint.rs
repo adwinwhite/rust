@@ -196,6 +196,9 @@ impl ConstraintSpan for rustc_span::Span {}
 pub enum LeafRegionConstraint<I: Interner> {
     Ambiguity,
     RegionOutlives(Region<I>, Region<I>),
+    /// Record a pending unification for canonicalized region vars. It doesn't substitute or generate
+    /// bidirectional outlives constraints.
+    RegionUnifies(Region<I>, Region<I>),
     /// An alias-outlives constraint deferred to root region checking in minimal coroutine mode.
     /// It is never discharged or rewritten while eagerly handling placeholders.
     AliasOutlives(AliasTy<I>, Region<I>),
@@ -228,6 +231,11 @@ impl<I: Interner> std::fmt::Debug for LeafRegionConstraint<I> {
             Self::RegionOutlives(r1, r2) => {
                 r1.fmt(f)?;
                 f.write_str(": ")?;
+                r2.fmt(f)
+            }
+            Self::RegionUnifies(r1, r2) => {
+                r1.fmt(f)?;
+                f.write_str("==")?;
                 r2.fmt(f)
             }
             Self::AliasOutlives(alias, r) => {
@@ -376,6 +384,13 @@ impl<I: Interner, S: ConstraintSpan> Or<I, S> {
     pub fn without_spans(self) -> Or<I> {
         Or(self.0.into_iter().map(|and| and.without_spans()).collect())
     }
+
+    pub fn contains_region_unifies(&self) -> bool {
+        (&self.0).into_iter().all(|and| {
+            and.into_iter()
+                .all(|(leaf, _)| !matches!(leaf, LeafRegionConstraint::RegionUnifies(..)))
+        })
+    }
 }
 
 impl<I: Interner, S: Clone + std::fmt::Debug> std::fmt::Debug for Or<I, S> {
@@ -453,6 +468,11 @@ impl<I: Interner, S: ConstraintSpan> And<I, S> {
                 {
                     return false;
                 }
+                if let LeafRegionConstraint::RegionUnifies(r1, r2) = leaf
+                    && r1 == r2
+                {
+                    return false;
+                }
 
                 if seen.contains(leaf) {
                     false
@@ -472,6 +492,8 @@ impl<I: Interner, S: ConstraintSpan> And<I, S> {
         {
             return None;
         }
+        // FIXME(-Zassumptions-on-binders): `RegionUnifies` is reflexive and we need to dedup
+        // over that as well.
         self.0.iter().position(|(x, _)| x == &leaf).or_else(|| {
             self.0.push((leaf, span));
             Some(self.0.len() - 1)
@@ -787,6 +809,7 @@ fn compute_new_region_constraints<Infcx: InferCtxtLike<Interner = I>, I: Interne
             match c {
                 Ambiguity
                 | AliasOutlives(..)
+                | RegionUnifies(..)
                 | PlaceholderTyOutlives(..)
                 | AliasTyOutlivesViaEnv(..) => constraints.push((c.clone(), NoSpan)),
                 RegionOutlives(r1, r2) => edges.push((*r1, *r2)),
@@ -814,7 +837,7 @@ fn compute_new_region_constraints<Infcx: InferCtxtLike<Interner = I>, I: Interne
                     AliasOutlives(..) | AliasTyOutlivesViaEnv(..) | PlaceholderTyOutlives(..) => {
                         c.visit_with(&mut leaked_region_vars)
                     }
-                    RegionOutlives(..) | Ambiguity => (),
+                    RegionOutlives(..) | RegionUnifies(..) | Ambiguity => (),
                 }
             }
         }
@@ -997,6 +1020,28 @@ fn pull_region_outlives_constraints_out_of_universe<
 
                     pulled_constraints.push(Or::new(candidates.into_iter().map(|c| And::new([c]))));
                 }
+                RegionUnifies(region_1, region_2) => {
+                    if !infcx.cx().assumptions_on_binders_min_coroutines() {
+                        assert!(max_universe(infcx, c.clone()) <= u);
+                    }
+                    let region_1_u = max_universe(infcx, region_1);
+                    let region_2_u = max_universe(infcx, region_2);
+
+                    if region_1_u.max(region_2_u) != u {
+                        pulled_constraints.push(Or::new_leaf(c, span));
+                        continue;
+                    }
+
+                    // Minimal coroutine mode does not rewrite region constraints into lower
+                    // universes or reject unsatisfied constraints eagerly; propagate them to the
+                    // root instead.
+                    //
+                    // In full abby, the constraints involving placeholders in the current universe
+                    // are pulled. So unification constraints are no longer needed.
+                    if infcx.cx().assumptions_on_binders_min_coroutines() {
+                        pulled_constraints.push(Or::new_leaf(c, span));
+                    }
+                }
             };
         }
 
@@ -1108,7 +1153,7 @@ pub fn destructure_type_outlives_constraints_in_root<
         let mut destructured_constraints = Vec::new();
         for (c, span) in &and.0 {
             match c {
-                Ambiguity | RegionOutlives(..) | AliasOutlives(..) => {
+                Ambiguity | RegionOutlives(..) | RegionUnifies(..) | AliasOutlives(..) => {
                     destructured_constraints.push(Or::new_leaf(c.clone(), span.clone()))
                 }
                 PlaceholderTyOutlives(ty, r) if infcx.cx().assumptions_on_binders_full() => {
@@ -1196,7 +1241,7 @@ fn rewrite_type_outlives_constraints_in_universe_for_eager_placeholder_handling<
                 );
             }
             match c {
-                Ambiguity | RegionOutlives(..) | AliasOutlives(..) => {
+                Ambiguity | RegionOutlives(..) | RegionUnifies(..) | AliasOutlives(..) => {
                     rewritten_constraints.push(Or::new_leaf(c, NoSpan))
                 }
                 PlaceholderTyOutlives(ty, region) => {
@@ -1583,6 +1628,7 @@ impl<'a, Infcx: InferCtxtLike<Interner = I>, I: Interner> TypeRelation<I>
         if a != b {
             self.region_constraints.push(LeafRegionConstraint::RegionOutlives(a, b));
             self.region_constraints.push(LeafRegionConstraint::RegionOutlives(b, a));
+            self.region_constraints.push(LeafRegionConstraint::RegionUnifies(a, b));
         }
         Ok(a)
     }

@@ -2646,6 +2646,7 @@ impl<'tcx> WfCheckingCtxt<'_, 'tcx> {
             match constraint {
                 LeafRegionConstraint::Ambiguity
                 | LeafRegionConstraint::RegionOutlives(..)
+                | LeafRegionConstraint::RegionUnifies(..)
                 | LeafRegionConstraint::AliasOutlives(..)
                 | LeafRegionConstraint::AliasTyOutlivesViaEnv(..) => Ok(()),
                 LeafRegionConstraint::PlaceholderTyOutlives(ty, _) => {
@@ -2684,6 +2685,7 @@ impl<'tcx> WfCheckingCtxt<'_, 'tcx> {
             u,
         )
         .with_spans(forall.span);
+        let constraint = Self::drop_region_unifies(constraint);
         if constraint.is_false() {
             self.tcx().dcx().span_err(forall.span, "forall evaluated to false");
             self.infcx.overwrite_solver_region_constraint(
@@ -2695,6 +2697,21 @@ impl<'tcx> WfCheckingCtxt<'_, 'tcx> {
             self.check_test_binder_region_constraints(forall.span, assert_on_exit, &constraint);
         }
         self.infcx.overwrite_solver_region_constraint(constraint);
+    }
+
+    // We don't really want to expose `RegionUnifies` since it's merely a walkaround.
+    // FIXME(-Zassumptions-on-binders): what to do with `RegionUnifies` in `Or`.
+    fn drop_region_unifies(
+        mut constraint: SolverRegionConstraint<'tcx>,
+    ) -> SolverRegionConstraint<'tcx> {
+        let and_constraint = And::new(
+            constraint
+                .and_constraint
+                .into_iter()
+                .filter(|(leaf, _)| !matches!(leaf, LeafRegionConstraint::RegionUnifies(..))),
+        );
+        constraint.and_constraint = and_constraint;
+        constraint
     }
 
     fn build_test_binder_assumptions(

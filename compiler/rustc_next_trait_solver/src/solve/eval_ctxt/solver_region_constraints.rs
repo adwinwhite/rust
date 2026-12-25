@@ -137,6 +137,8 @@ where
                 eagerly_handle_placeholders_in_universe(&**self.delegate, constraint, u)
             });
 
+        let constraint = infcx.deeply_resolve_via_unification_table(constraint);
+        // TODO: deduplicate after resolving.
         debug!("final constraint={:?}", constraint);
         self.delegate.overwrite_solver_region_constraint(constraint.clone(), self.origin_span);
 
