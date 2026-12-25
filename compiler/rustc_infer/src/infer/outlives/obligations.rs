@@ -352,6 +352,8 @@ impl<'tcx> InferCtxt<'tcx> {
                         b, a, category,
                     );
                 }
+                // The unification table is not reset so we don't need to do anything.
+                RegionUnifies(_, _) => {}
                 AliasOutlives(alias, region) => {
                     assert!(self.tcx.assumptions_on_binders_min_coroutines());
                     #[allow(rustc::usage_of_type_ir_traits)]

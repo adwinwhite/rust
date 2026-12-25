@@ -896,8 +896,6 @@ impl<'tcx> RegionConstraintCollector<'_, 'tcx> {
     ) {
         debug!("unify_eqregion: unifying {:?} with {:?}", a, b);
         if a != b {
-            // FIXME(-Zassumptions-on-binders): we should use the `RegionEq` leaf variant under
-            // `min_coroutines`. See project-assumptions-on-binders#40.
             self.register_solver_constraint(
                 SolverRegionConstraint::new_leaf(
                     rustc_type_ir::region_constraint::LeafRegionConstraint::RegionOutlives(a, b),
@@ -908,6 +906,13 @@ impl<'tcx> RegionConstraintCollector<'_, 'tcx> {
             self.register_solver_constraint(
                 SolverRegionConstraint::new_leaf(
                     rustc_type_ir::region_constraint::LeafRegionConstraint::RegionOutlives(b, a),
+                    origin.span(),
+                ),
+                visible_for_leak_check,
+            );
+            self.register_solver_constraint(
+                SolverRegionConstraint::new_leaf(
+                    rustc_type_ir::region_constraint::LeafRegionConstraint::RegionUnifies(a, b),
                     origin.span(),
                 ),
                 visible_for_leak_check,

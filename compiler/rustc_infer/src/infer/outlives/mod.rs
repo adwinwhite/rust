@@ -87,6 +87,7 @@ impl<'tcx> InferCtxt<'tcx> {
                         let origin = SubregionOrigin::SolverRegionConstraint(span);
                         Some((constraint, origin))
                     }
+                    RegionUnifies(_, _) => None,
                     // Emit an error if the region constraint is ambiguous at this stage.
                     Ambiguity => {
                         self.dcx()

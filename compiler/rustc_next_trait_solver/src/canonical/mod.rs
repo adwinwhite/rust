@@ -98,7 +98,7 @@ where
         &*external_constraints;
 
     match region_constraints {
-        ExternalRegionConstraints::Old(r) => register_region_constraints(
+        ExternalRegionConstraints::Old(r) => register_region_constraints_legacy(
             delegate,
             r.iter().map(|(c, vis)| {
                 // FIXME: We should revisit and consider removing this after *assumptions on
@@ -112,7 +112,7 @@ where
             span,
         ),
         ExternalRegionConstraints::NextGen(r) => {
-            delegate.register_solver_region_constraint(r.clone(), VisibleForLeakCheck::No, span)
+            register_region_constraints_solver(delegate, r.clone(), VisibleForLeakCheck::No, span)
         }
     };
     register_new_opaque_types(delegate, opaque_types, span);
@@ -544,7 +544,7 @@ where
     }
 }
 
-fn register_region_constraints<D, I>(
+fn register_region_constraints_legacy<D, I>(
     delegate: &D,
     constraints: impl IntoIterator<Item = (ty::RegionConstraint<I>, VisibleForLeakCheck)>,
     span: I::Span,
@@ -564,6 +564,25 @@ fn register_region_constraints<D, I>(
             }
         }
     }
+}
+
+fn register_region_constraints_solver<D, I>(
+    delegate: &D,
+    constraint: rustc_type_ir::region_constraint::RegionConstraint<I>,
+    visible_for_leak_check: VisibleForLeakCheck,
+    span: I::Span,
+) where
+    D: SolverDelegate<Interner = I>,
+    I: Interner,
+{
+    for (c, _) in &constraint.and_constraint {
+        if let rustc_type_ir::region_constraint::LeafRegionConstraint::RegionUnifies(r1, r2) = c {
+            // FIXME(-Zassumptions-on-binders): `make_eqregions` creates duplicate
+            // outlives leafs. Better use a function to only unify vars?
+            delegate.equate_regions(*r1, *r2, visible_for_leak_check, span);
+        }
+    }
+    delegate.register_solver_region_constraint(constraint, VisibleForLeakCheck::No, span);
 }
 
 fn register_new_opaque_types<D, I>(
