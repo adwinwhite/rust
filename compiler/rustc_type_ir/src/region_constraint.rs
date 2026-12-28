@@ -1058,10 +1058,7 @@ fn destructure_type_outlives_component<I: Interner, S: ConstraintSpan>(
         Component::Placeholder(placeholder) => {
             Or::new_leaf(PlaceholderTyOutlives(Ty::new_placeholder(cx, *placeholder), r), span)
         }
-        Component::Alias(_, alias) if cx.assumptions_on_binders_min_coroutines() => {
-            Or::new_leaf(AliasOutlives(*alias, r), span)
-        }
-        Component::Alias(_, alias) => {
+        Component::Alias(_, alias) if cx.assumptions_on_binders_full() => {
             let item_bound_outlives = Or::new(
                 crate::outlives::declared_bounds_from_definition(cx, *alias)
                     .map(|bound| And::new([(RegionOutlives(bound, r), span.clone())])),
@@ -1079,6 +1076,7 @@ fn destructure_type_outlives_component<I: Interner, S: ConstraintSpan>(
                 components_outlives,
             )
         }
+        Component::Alias(_, alias) => Or::new_leaf(AliasOutlives(*alias, r), span),
         Component::UnresolvedInferenceVariable(_) => {
             panic!("Shouldn't destructure type outlives when ty vars exist")
         }
@@ -1113,10 +1111,7 @@ pub fn destructure_type_outlives_constraints_in_root<
                 Ambiguity | RegionOutlives(..) | AliasOutlives(..) => {
                     destructured_constraints.push(Or::new_leaf(c.clone(), span.clone()))
                 }
-                PlaceholderTyOutlives(..) if infcx.cx().assumptions_on_binders_min_coroutines() => {
-                    destructured_constraints.push(Or::new_leaf(c.clone(), span.clone()))
-                }
-                PlaceholderTyOutlives(ty, r) => {
+                PlaceholderTyOutlives(ty, r) if infcx.cx().assumptions_on_binders_full() => {
                     let contents =
                         Or::new(regions_outlived_by_placeholder(*ty, assumptions, infcx.cx()).map(
                             move |assumption_r| {
@@ -1127,6 +1122,9 @@ pub fn destructure_type_outlives_constraints_in_root<
                         failing_leafs.push((c.clone(), span.clone()));
                     }
                     destructured_constraints.push(contents)
+                }
+                PlaceholderTyOutlives(..) => {
+                    destructured_constraints.push(Or::new_leaf(c.clone(), span.clone()))
                 }
                 AliasTyOutlivesViaEnv(bound_outlives) => {
                     let content = alias_outlives_candidates_from_assumptions(
